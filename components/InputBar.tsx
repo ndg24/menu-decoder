@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 
 interface InputBarProps {
   onSendText: (text: string) => void;
@@ -22,6 +23,21 @@ export default function InputBar({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 120) + "px";
+  }
+
+  const { isListening, isSupported, start, stop } = useSpeechRecognition({
+    onResult: (transcript) => {
+      setText((prev) => (prev ? `${prev} ${transcript}` : transcript).slice(0, 300));
+      requestAnimationFrame(autoGrow);
+    },
+  });
+
+  function handleMicClick() {
+    if (isListening) {
+      stop();
+    } else {
+      start();
+    }
   }
 
   function handleSend() {
@@ -81,6 +97,22 @@ export default function InputBar({
           onChange={handleFileChange}
         />
 
+        {/* Mic button */}
+        {isSupported && (
+          <button
+            onClick={handleMicClick}
+            disabled={disabled}
+            className="w-9 h-9 flex items-center justify-center rounded-full flex-shrink-0 active:opacity-60 disabled:opacity-40 transition-opacity"
+            style={{
+              backgroundColor: isListening ? "var(--bubble-user)" : "var(--bg-secondary)",
+              animation: isListening ? "mic-pulse 1.2s infinite" : undefined,
+            }}
+            aria-label={isListening ? "Stop listening" : "Ask by voice"}
+          >
+            <MicIcon active={isListening} />
+          </button>
+        )}
+
         {/* Text input */}
         <div className="flex-1 flex flex-col">
           <textarea
@@ -93,7 +125,7 @@ export default function InputBar({
             }}
             onKeyDown={handleKeyDown}
             disabled={disabled}
-            placeholder="Ask about a dish or ingredient…"
+            placeholder={isListening ? "Listening…" : "Ask about a dish or ingredient…"}
             className="w-full resize-none rounded-[20px] px-4 py-2 outline-none disabled:opacity-50"
             style={{
               backgroundColor: "var(--bg-primary)",
@@ -150,6 +182,34 @@ function CameraIcon() {
         cx="12"
         cy="13"
         r="4"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function MicIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      style={{ color: active ? "white" : "var(--text-secondary)" }}
+    >
+      <path
+        d="M12 15a3 3 0 003-3V6a3 3 0 10-6 0v6a3 3 0 003 3z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M19 11a7 7 0 01-14 0M12 18v3"
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"
