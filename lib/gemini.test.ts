@@ -1,16 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import {
-  getGemini,
+  getGoogleProvider,
   GEMINI_MODEL,
   MENU_SYSTEM_PROMPT,
   DISH_SYSTEM_PROMPT,
-  MENU_RESPONSE_SCHEMA,
-  DISH_RESPONSE_SCHEMA,
+  DishSchema,
+  MenuAnalysisSchema,
+  DishQuerySchema,
 } from './gemini';
 
-describe('getGemini', () => {
-  it('returns the same client instance on repeated calls (lazy singleton)', () => {
-    expect(getGemini()).toBe(getGemini());
+describe('getGoogleProvider', () => {
+  it('returns the same provider instance on repeated calls (lazy singleton)', () => {
+    expect(getGoogleProvider()).toBe(getGoogleProvider());
   });
 });
 
@@ -31,25 +32,63 @@ describe('prompts', () => {
   });
 });
 
-describe('MENU_RESPONSE_SCHEMA', () => {
-  it('requires name, description, similar_to, flavor_tags on each dish', () => {
-    expect(MENU_RESPONSE_SCHEMA.properties.dishes.items.required).toEqual([
-      'name',
-      'description',
-      'similar_to',
-      'flavor_tags',
-    ]);
+describe('DishSchema', () => {
+  it('accepts a fully-formed dish', () => {
+    const result = DishSchema.safeParse({
+      name: 'Pad Thai',
+      original_name: null,
+      description: 'Stir-fried rice noodles.',
+      similar_to: ['Chow mein'],
+      flavor_tags: ['savory'],
+    });
+    expect(result.success).toBe(true);
   });
 
-  it('marks original_name as nullable', () => {
-    expect(MENU_RESPONSE_SCHEMA.properties.dishes.items.properties.original_name.nullable).toBe(true);
+  it('rejects a dish missing a required field', () => {
+    const result = DishSchema.safeParse({
+      name: 'Pad Thai',
+      similar_to: ['Chow mein'],
+      flavor_tags: ['savory'],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('allows original_name to be omitted or null', () => {
+    expect(
+      DishSchema.safeParse({ name: 'Miso', description: 'd', similar_to: [], flavor_tags: [] }).success
+    ).toBe(true);
+    expect(
+      DishSchema.safeParse({ name: 'Miso', original_name: null, description: 'd', similar_to: [], flavor_tags: [] })
+        .success
+    ).toBe(true);
   });
 });
 
-describe('DISH_RESPONSE_SCHEMA', () => {
-  it('has the expected top-level properties', () => {
-    expect(Object.keys(DISH_RESPONSE_SCHEMA.properties).sort()).toEqual(
-      ['description', 'error', 'flavor_tags', 'name', 'similar_to'].sort()
-    );
+describe('MenuAnalysisSchema', () => {
+  it('accepts a dishes array', () => {
+    const result = MenuAnalysisSchema.safeParse({
+      dishes: [{ name: 'Pad Thai', description: 'd', similar_to: [], flavor_tags: [] }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts an error-only shape', () => {
+    expect(MenuAnalysisSchema.safeParse({ error: 'not_a_menu' }).success).toBe(true);
+  });
+});
+
+describe('DishQuerySchema', () => {
+  it('accepts a fully-formed dish query response', () => {
+    const result = DishQuerySchema.safeParse({
+      name: 'Miso',
+      description: 'd',
+      similar_to: ['soy sauce'],
+      flavor_tags: ['umami'],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts an error-only shape', () => {
+    expect(DishQuerySchema.safeParse({ error: 'not_food_related' }).success).toBe(true);
   });
 });

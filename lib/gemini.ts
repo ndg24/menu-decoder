@@ -1,12 +1,13 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { z } from 'zod';
 
-let client: GoogleGenAI | null = null;
+let _google: ReturnType<typeof createGoogleGenerativeAI> | null = null;
 
-export function getGemini(): GoogleGenAI {
-  if (!client) {
-    client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+export function getGoogleProvider() {
+  if (!_google) {
+    _google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   }
-  return client;
+  return _google;
 }
 
 export const GEMINI_MODEL = 'gemini-flash-latest';
@@ -17,59 +18,29 @@ Given a photo of a menu:
 2. Translate any non-English dish names and descriptions to English (keep original name too)
 3. For each dish, write a short cross-cuisine similarity ("If you like X, you will enjoy this")
 4. Return ONLY valid JSON matching the schema. No explanations, no markdown.
-If the image is not a menu or is unreadable, return: {"error": "not_a_menu"}
-
-Return schema:
-{
-  "dishes": [{
-    "name": "string",
-    "original_name": "string | null",
-    "description": "string (max 2 sentences)",
-    "similar_to": ["string", "string"],
-    "flavor_tags": ["string"]
-  }]
-}`;
+If the image is not a menu or is unreadable, return: {"error": "not_a_menu"}`;
 
 export const DISH_SYSTEM_PROMPT = `You are a food encyclopedia. Answer questions about dishes and ingredients only.
 Return ONLY valid JSON. No markdown, no explanation outside JSON.
-If the question is not about food, return: {"error": "not_food_related"}
+If the question is not about food, return: {"error": "not_food_related"}`;
 
-Return schema:
-{
-  "name": "string",
-  "description": "string (max 3 sentences)",
-  "similar_to": ["string", "string"],
-  "flavor_tags": ["string"]
-}`;
+export const DishSchema = z.object({
+  name: z.string(),
+  original_name: z.string().nullable().optional(),
+  description: z.string(),
+  similar_to: z.array(z.string()),
+  flavor_tags: z.array(z.string()),
+});
 
-export const MENU_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    error: { type: Type.STRING },
-    dishes: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          name: { type: Type.STRING },
-          original_name: { type: Type.STRING, nullable: true },
-          description: { type: Type.STRING },
-          similar_to: { type: Type.ARRAY, items: { type: Type.STRING } },
-          flavor_tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-        },
-        required: ['name', 'description', 'similar_to', 'flavor_tags'],
-      },
-    },
-  },
-};
+export const MenuAnalysisSchema = z.object({
+  error: z.string().optional(),
+  dishes: z.array(DishSchema).optional(),
+});
 
-export const DISH_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    error: { type: Type.STRING },
-    name: { type: Type.STRING },
-    description: { type: Type.STRING },
-    similar_to: { type: Type.ARRAY, items: { type: Type.STRING } },
-    flavor_tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-  },
-};
+export const DishQuerySchema = z.object({
+  error: z.string().optional(),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  similar_to: z.array(z.string()).optional(),
+  flavor_tags: z.array(z.string()).optional(),
+});

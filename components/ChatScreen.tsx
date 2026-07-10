@@ -17,6 +17,27 @@ function generateId() {
   return Math.random().toString(36).slice(2);
 }
 
+async function* parseSSEStream(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let idx;
+    while ((idx = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const eventLine = frame.split("\n").find((l) => l.startsWith("event: "));
+      const dataLine = frame.split("\n").find((l) => l.startsWith("data: "));
+      if (dataLine) {
+        yield { event: eventLine?.slice(7) ?? "message", data: JSON.parse(dataLine.slice(6)) };
+      }
+    }
+  }
+}
+
 export default function ChatScreen({ user }: ChatScreenProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -36,6 +57,22 @@ export default function ChatScreen({ user }: ChatScreenProps) {
     setMessages((prev) => [...prev, msg]);
   }
 
+  function appendDish(messageId: string, dish: Dish) {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, dishes: [...(m.dishes ?? []), dish] } : m
+      )
+    );
+  }
+
+  function setMessageError(messageId: string, content: string) {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, type: "error", content, dishes: undefined } : m
+      )
+    );
+  }
+
   async function handleSendText(text: string) {
     addMessage({
       id: generateId(),
@@ -44,6 +81,9 @@ export default function ChatScreen({ user }: ChatScreenProps) {
       content: text,
     });
     setIsLoading(true);
+
+    const aiId = generateId();
+    let shellAdded = false;
 
     try {
       const res = await fetch("/api/ask-dish", {
@@ -56,11 +96,10 @@ export default function ChatScreen({ user }: ChatScreenProps) {
         body: JSON.stringify({ query: text }),
       });
 
-      const data = await res.json();
-
       if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
         addMessage({
-          id: generateId(),
+          id: aiId,
           role: "ai",
           type: "error",
           content:
@@ -71,36 +110,32 @@ export default function ChatScreen({ user }: ChatScreenProps) {
                 ? "I can only help with food and menu questions!"
                 : "Something went wrong. Please try again."),
         });
-      } else if (data.error === "not_food_related") {
-        addMessage({
-          id: generateId(),
-          role: "ai",
-          type: "error",
-          content: "I can only help with food and menu questions!",
-        });
+        return;
+      }
+
+      addMessage({ id: aiId, role: "ai", type: "dishes", dishes: [] });
+      shellAdded = true;
+
+      for await (const evt of parseSSEStream(res.body!.getReader())) {
+        if (evt.event === "dish") {
+          appendDish(aiId, evt.data as Dish);
+        } else if (evt.event === "not_food_related") {
+          setMessageError(aiId, "I can only help with food and menu questions!");
+        } else if (evt.event === "error") {
+          setMessageError(aiId, "Something went wrong. Please try again.");
+        }
+      }
+    } catch {
+      if (shellAdded) {
+        setMessageError(aiId, "Couldn't connect. Check your internet and try again.");
       } else {
         addMessage({
           id: generateId(),
           role: "ai",
-          type: "dishes",
-          dishes: [
-            {
-              name: data.name,
-              description: data.description,
-              similar_to: data.similar_to ?? [],
-              flavor_tags: data.flavor_tags ?? [],
-              image_url: data.image_url,
-            },
-          ],
+          type: "error",
+          content: "Couldn't connect. Check your internet and try again.",
         });
       }
-    } catch {
-      addMessage({
-        id: generateId(),
-        role: "ai",
-        type: "error",
-        content: "Couldn't connect. Check your internet and try again.",
-      });
     } finally {
       setIsLoading(false);
     }
@@ -128,6 +163,9 @@ export default function ChatScreen({ user }: ChatScreenProps) {
     });
     setIsLoading(true);
 
+    const aiId = generateId();
+    let shellAdded = false;
+
     try {
       const res = await fetch("/api/analyze-menu", {
         method: "POST",
@@ -139,11 +177,10 @@ export default function ChatScreen({ user }: ChatScreenProps) {
         body: JSON.stringify({ image: compressed.base64, mimeType: compressed.mimeType }),
       });
 
-      const data = await res.json();
-
       if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
         addMessage({
-          id: generateId(),
+          id: aiId,
           role: "ai",
           type: "error",
           content:
@@ -152,29 +189,32 @@ export default function ChatScreen({ user }: ChatScreenProps) {
               ? "You've reached your daily limit. Come back tomorrow!"
               : "Something went wrong. Please try again."),
         });
-      } else if (data.error === "not_a_menu") {
+        return;
+      }
+
+      addMessage({ id: aiId, role: "ai", type: "dishes", dishes: [] });
+      shellAdded = true;
+
+      for await (const evt of parseSSEStream(res.body!.getReader())) {
+        if (evt.event === "dish") {
+          appendDish(aiId, evt.data as Dish);
+        } else if (evt.event === "not_a_menu") {
+          setMessageError(aiId, "That doesn't look like a menu — want to try a clearer photo?");
+        } else if (evt.event === "error") {
+          setMessageError(aiId, "Something went wrong. Please try again.");
+        }
+      }
+    } catch {
+      if (shellAdded) {
+        setMessageError(aiId, "Couldn't connect. Check your internet and try again.");
+      } else {
         addMessage({
           id: generateId(),
           role: "ai",
           type: "error",
-          content:
-            "That doesn't look like a menu — want to try a clearer photo?",
-        });
-      } else if (data.dishes) {
-        addMessage({
-          id: generateId(),
-          role: "ai",
-          type: "dishes",
-          dishes: data.dishes,
+          content: "Couldn't connect. Check your internet and try again.",
         });
       }
-    } catch {
-      addMessage({
-        id: generateId(),
-        role: "ai",
-        type: "error",
-        content: "Couldn't connect. Check your internet and try again.",
-      });
     } finally {
       setIsLoading(false);
     }

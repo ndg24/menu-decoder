@@ -59,7 +59,7 @@ export default function DishCard({ dish, onTap, showDivider }: DishCardProps) {
             {dish.name}
           </p>
 
-          {dish.similar_to[0] && (
+          {dish.similar_to?.[0] && (
             <p
               className="italic truncate"
               style={{ fontSize: 13, color: "var(--text-secondary)" }}
@@ -68,9 +68,9 @@ export default function DishCard({ dish, onTap, showDivider }: DishCardProps) {
             </p>
           )}
 
-          {dish.flavor_tags.length > 0 && (
+          {(dish.flavor_tags ?? []).length > 0 && (
             <div className="flex flex-wrap gap-1 mt-1">
-              {dish.flavor_tags.slice(0, 3).map((tag) => (
+              {(dish.flavor_tags ?? []).slice(0, 3).map((tag) => (
                 <span
                   key={tag}
                   className="rounded-full px-2 py-0.5"

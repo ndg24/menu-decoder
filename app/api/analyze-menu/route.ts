@@ -1,8 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { streamObject } from 'ai';
 import { verifyAuth } from '@/lib/auth';
 import { checkAndIncrementRateLimit } from '@/lib/rate-limit';
-import { getGemini, GEMINI_MODEL, MENU_SYSTEM_PROMPT, MENU_RESPONSE_SCHEMA } from '@/lib/gemini';
+import { getGoogleProvider, GEMINI_MODEL, MENU_SYSTEM_PROMPT, MenuAnalysisSchema, DishSchema } from '@/lib/gemini';
 import { resolveFoodImage } from '@/lib/image-resolver';
+import { createSSEStream } from '@/lib/sse';
+import type { AnalyzeMenuEvent, StreamedDish } from '@/lib/sse-events';
+import type { z } from 'zod';
+
+type Dish = z.infer<typeof DishSchema>;
+type PartialDishes = ReadonlyArray<Partial<Dish> | undefined> | undefined;
+
+function flushDish(dish: Dish, send: (evt: AnalyzeMenuEvent) => void): Promise<void> {
+  return resolveFoodImage(dish.name).then((image_url) => {
+    const streamedDish: StreamedDish = { ...dish, image_url };
+    send({ event: 'dish', data: streamedDish });
+  });
+}
 
 export async function POST(req: NextRequest) {
   const uid = await verifyAuth(req);
@@ -33,51 +47,59 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid image type' }, { status: 400 });
   }
 
-  let parsed: { dishes?: unknown[]; error?: string };
-  try {
-    const response = await getGemini().models.generateContent({
-      model: GEMINI_MODEL,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { inlineData: { mimeType, data: image } },
-            { text: 'Please analyze this menu.' },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: MENU_SYSTEM_PROMPT,
+  return createSSEStream<AnalyzeMenuEvent>(
+    async (send) => {
+      const result = streamObject({
+        model: getGoogleProvider()(GEMINI_MODEL),
+        schema: MenuAnalysisSchema,
+        system: MENU_SYSTEM_PROMPT,
         temperature: 0,
-        maxOutputTokens: 800,
-        responseMimeType: 'application/json',
-        responseSchema: MENU_RESPONSE_SCHEMA,
-      },
-    });
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'file', data: image, mediaType: mimeType },
+              { type: 'text', text: 'Please analyze this menu.' },
+            ],
+          },
+        ],
+      });
 
-    parsed = JSON.parse(response.text ?? '');
-  } catch {
-    return NextResponse.json({ error: 'Failed to analyze menu. Please try again.' }, { status: 500 });
-  }
+      // If the stream throws before we reach `await result.object` below,
+      // that promise would otherwise be left rejected with no handler.
+      result.object.catch(() => {});
 
-  if (parsed.error === 'not_a_menu') {
-    return NextResponse.json({ error: 'not_a_menu' }, { status: 200 });
-  }
+      let nextIndexToEmit = 0;
+      const pending: Promise<void>[] = [];
 
-  const dishes = parsed.dishes as Array<{
-    name: string;
-    original_name?: string | null;
-    description: string;
-    similar_to: string[];
-    flavor_tags: string[];
-  }>;
+      for await (const partial of result.partialObjectStream) {
+        const dishes = partial.dishes as PartialDishes;
+        const sealedUpTo = Math.max(0, (dishes?.length ?? 0) - 1);
 
-  const dishesWithImages = await Promise.all(
-    dishes.map(async (dish) => ({
-      ...dish,
-      image_url: await resolveFoodImage(dish.name),
-    }))
+        while (nextIndexToEmit < sealedUpTo) {
+          const parsed = DishSchema.safeParse(dishes![nextIndexToEmit]);
+          if (parsed.success) {
+            pending.push(flushDish(parsed.data, send));
+          }
+          nextIndexToEmit += 1;
+        }
+      }
+
+      const final = await result.object;
+
+      if (final.error === 'not_a_menu') {
+        send({ event: 'not_a_menu', data: {} });
+        return;
+      }
+
+      const finalDishes = final.dishes ?? [];
+      for (let i = nextIndexToEmit; i < finalDishes.length; i++) {
+        pending.push(flushDish(finalDishes[i], send));
+      }
+
+      await Promise.all(pending);
+      send({ event: 'done', data: { count: finalDishes.length } });
+    },
+    () => ({ event: 'error', data: { message: 'Failed to analyze menu. Please try again.' } })
   );
-
-  return NextResponse.json({ dishes: dishesWithImages });
 }

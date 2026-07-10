@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-//
-// NOTE: This file asserts today's blocking request/response behavior
-// (fetch -> res.json() -> render). The streaming-responses branch replaces
-// ChatScreen's fetch handling with an SSE reader, so these fetch-mock
-// assertions will need to be rewritten there (see plan for that branch).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { User } from 'firebase/auth';
@@ -31,6 +26,38 @@ function jsonResponse(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
+type SSEEvent = { event: string; data: unknown };
+
+function sseFrame(evt: SSEEvent): Uint8Array {
+  return new TextEncoder().encode(`event: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`);
+}
+
+/** An SSE-shaped fetch Response whose frames are pushed on demand via .send()/.close(). */
+function makeSSEResponse() {
+  let controllerRef!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controllerRef = controller;
+    },
+  });
+  return {
+    response: { ok: true, status: 200, body: stream },
+    send(evt: SSEEvent) {
+      controllerRef.enqueue(sseFrame(evt));
+    },
+    close() {
+      controllerRef.close();
+    },
+  };
+}
+
+function immediateSSEResponse(events: SSEEvent[]) {
+  const { response, send, close } = makeSSEResponse();
+  for (const evt of events) send(evt);
+  close();
+  return response;
+}
+
 describe('ChatScreen', () => {
   beforeEach(() => {
     compressImageMock.mockReset();
@@ -45,7 +72,10 @@ describe('ChatScreen', () => {
 
   it('sends the Authorization header using the token from user.getIdToken()', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      jsonResponse(200, { name: 'Miso', description: 'd', similar_to: [], flavor_tags: [], image_url: '' })
+      immediateSSEResponse([
+        { event: 'dish', data: { name: 'Miso', description: 'd', similar_to: [], flavor_tags: [], image_url: '' } },
+        { event: 'done', data: {} },
+      ])
     );
     await renderReady();
 
@@ -57,9 +87,9 @@ describe('ChatScreen', () => {
     expect(init.headers.Authorization).toBe('Bearer test-token');
   });
 
-  it('text-send happy path: user bubble, typing indicator, then a single-dish ai bubble', async () => {
-    let resolveFetch: (v: unknown) => void = () => {};
-    (fetch as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((resolve) => { resolveFetch = resolve; }));
+  it('text-send happy path: user bubble, typing indicator, then the streamed dish appears', async () => {
+    const { response, send, close } = makeSSEResponse();
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(response);
     await renderReady();
 
     fireEvent.change(screen.getByTestId('input-bar-textarea'), { target: { value: 'what is miso?' } });
@@ -67,39 +97,51 @@ describe('ChatScreen', () => {
 
     expect(await screen.findByText('what is miso?')).toBeInTheDocument();
     expect(screen.getByTestId('typing-indicator')).toBeInTheDocument();
+    expect(screen.queryByTestId('dish-card')).not.toBeInTheDocument();
 
-    resolveFetch(jsonResponse(200, { name: 'Miso', description: 'Fermented soybean paste.', similar_to: ['soy sauce'], flavor_tags: ['umami'], image_url: '' }));
+    send({ event: 'dish', data: { name: 'Miso', description: 'Fermented soybean paste.', similar_to: ['soy sauce'], flavor_tags: ['umami'], image_url: '' } });
 
     expect(await screen.findByTestId('dish-card')).toBeInTheDocument();
     expect(screen.getByText('Miso')).toBeInTheDocument();
-    expect(screen.queryByTestId('typing-indicator')).not.toBeInTheDocument();
+
+    send({ event: 'done', data: {} });
+    close();
+
+    await waitFor(() => expect(screen.queryByTestId('typing-indicator')).not.toBeInTheDocument());
   });
 
-  it('image-send happy path: compresses the image, posts base64+mimeType, renders returned dishes', async () => {
+  it('image-send happy path: compresses the image, posts base64+mimeType, and dish cards appear one at a time', async () => {
     compressImageMock.mockResolvedValue({
       dataUrl: 'data:image/jpeg;base64,abc',
       base64: 'abc',
       mimeType: 'image/jpeg',
     });
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      jsonResponse(200, {
-        dishes: [{ name: 'Pad Thai', description: 'd', similar_to: [], flavor_tags: [], image_url: '' }],
-      })
-    );
+    const { response, send, close } = makeSSEResponse();
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(response);
     await renderReady();
 
     const file = new File(['x'], 'menu.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByTestId('input-bar-file-input'), { target: { files: [file] } });
 
     expect(await screen.findByAltText('Menu photo')).toHaveAttribute('src', 'data:image/jpeg;base64,abc');
+
+    send({ event: 'dish', data: { name: 'Pad Thai', description: 'd1', similar_to: [], flavor_tags: [], image_url: '' } });
     expect(await screen.findByText('Pad Thai')).toBeInTheDocument();
+    expect(screen.getAllByTestId('dish-card')).toHaveLength(1);
+
+    send({ event: 'dish', data: { name: 'Tom Yum', description: 'd2', similar_to: [], flavor_tags: [], image_url: '' } });
+    await waitFor(() => expect(screen.getAllByTestId('dish-card')).toHaveLength(2));
+    expect(screen.getByText('Tom Yum')).toBeInTheDocument();
+
+    send({ event: 'done', data: { count: 2 } });
+    close();
 
     const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe('/api/analyze-menu');
     expect(JSON.parse(init.body)).toEqual({ image: 'abc', mimeType: 'image/jpeg' });
   });
 
-  it('shows a rate-limit error message on 429', async () => {
+  it('shows a rate-limit error message on 429 (a plain, non-streamed response)', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(jsonResponse(429, {}));
     await renderReady();
 
@@ -109,7 +151,7 @@ describe('ChatScreen', () => {
     expect(await screen.findByText("You've reached your daily limit. Come back tomorrow!")).toBeInTheDocument();
   });
 
-  it('shows a food-guardrail error message on 400', async () => {
+  it('shows a food-guardrail error message on 400 (a plain, non-streamed response)', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(jsonResponse(400, {}));
     await renderReady();
 
@@ -119,7 +161,7 @@ describe('ChatScreen', () => {
     expect(await screen.findByText('I can only help with food and menu questions!')).toBeInTheDocument();
   });
 
-  it('shows a generic error message on 500', async () => {
+  it('shows a generic error message on 500 (a plain, non-streamed response)', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(jsonResponse(500, {}));
     await renderReady();
 
@@ -129,25 +171,36 @@ describe('ChatScreen', () => {
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
   });
 
-  it('shows the not_food_related copy when the API returns that error with a 200', async () => {
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(jsonResponse(200, { error: 'not_food_related' }));
+  it('shows the not_food_related copy when ask-dish streams that event', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(immediateSSEResponse([{ event: 'not_food_related', data: {} }]));
     await renderReady();
 
     fireEvent.change(screen.getByTestId('input-bar-textarea'), { target: { value: 'what is miso?' } });
     fireEvent.click(screen.getByTestId('input-bar-send-button'));
 
     expect(await screen.findByText('I can only help with food and menu questions!')).toBeInTheDocument();
+    expect(screen.queryByTestId('dish-card')).not.toBeInTheDocument();
   });
 
-  it('shows the not_a_menu copy when analyze-menu returns that error', async () => {
+  it('shows the not_a_menu copy when analyze-menu streams that event', async () => {
     compressImageMock.mockResolvedValue({ dataUrl: 'data:image/jpeg;base64,abc', base64: 'abc', mimeType: 'image/jpeg' });
-    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(jsonResponse(200, { error: 'not_a_menu' }));
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(immediateSSEResponse([{ event: 'not_a_menu', data: {} }]));
     await renderReady();
 
     const file = new File(['x'], 'menu.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByTestId('input-bar-file-input'), { target: { files: [file] } });
 
     expect(await screen.findByText("That doesn't look like a menu — want to try a clearer photo?")).toBeInTheDocument();
+  });
+
+  it('shows the generic error copy when the stream emits an in-band error event', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(immediateSSEResponse([{ event: 'error', data: { message: 'boom' } }]));
+    await renderReady();
+
+    fireEvent.change(screen.getByTestId('input-bar-textarea'), { target: { value: 'what is miso?' } });
+    fireEvent.click(screen.getByTestId('input-bar-send-button'));
+
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
   });
 
   it('shows a connection error message when fetch throws', async () => {

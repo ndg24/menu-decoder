@@ -123,7 +123,7 @@ export default function DetailSheet({ dish, onClose }: DetailSheetProps) {
           </p>
 
           {/* Similar to */}
-          {dish.similar_to.length > 0 && (
+          {(dish.similar_to ?? []).length > 0 && (
             <div className="mt-4">
               <p
                 className="mb-2"
@@ -132,7 +132,7 @@ export default function DetailSheet({ dish, onClose }: DetailSheetProps) {
                 If you like…
               </p>
               <div className="flex flex-wrap gap-2">
-                {dish.similar_to.map((item) => (
+                {(dish.similar_to ?? []).map((item) => (
                   <span
                     key={item}
                     className="rounded-full px-3 py-1"
@@ -150,9 +150,9 @@ export default function DetailSheet({ dish, onClose }: DetailSheetProps) {
           )}
 
           {/* Flavor tags */}
-          {dish.flavor_tags.length > 0 && (
+          {(dish.flavor_tags ?? []).length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {dish.flavor_tags.map((tag) => (
+              {(dish.flavor_tags ?? []).map((tag) => (
                 <span
                   key={tag}
                   className="rounded-full px-3 py-1"
