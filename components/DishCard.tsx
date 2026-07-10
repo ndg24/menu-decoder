@@ -27,9 +27,10 @@ export default function DishCard({ dish, onTap, showDivider }: DishCardProps) {
       <div
         className="flex items-center gap-3 cursor-pointer py-2 active:opacity-70 transition-opacity"
         onClick={() => onTap(dish)}
+        data-testid="dish-card"
       >
         {/* Thumbnail */}
-        <div className="flex-shrink-0">
+        <div className="flex-shrink-0" data-testid="dish-card-thumbnail">
           {dish.image_url ? (
             <img
               src={dish.image_url}
@@ -54,7 +55,7 @@ export default function DishCard({ dish, onTap, showDivider }: DishCardProps) {
 
         {/* Text */}
         <div className="flex-1 min-w-0">
-          <p className="font-semibold truncate" style={{ fontSize: 15 }}>
+          <p className="font-semibold truncate" style={{ fontSize: 15 }} data-testid="dish-card-name">
             {dish.name}
           </p>
 

@@ -2,7 +2,7 @@
 
 export default function TypingIndicator() {
   return (
-    <div className="flex w-full bubble-enter">
+    <div className="flex w-full bubble-enter" data-testid="typing-indicator">
       <div
         className="flex items-center gap-1.5 rounded-[20px] px-4 py-3 self-start"
         style={{ backgroundColor: "var(--bubble-ai)" }}

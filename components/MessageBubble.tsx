@@ -24,7 +24,12 @@ export default function MessageBubble({
 
   if (isUser) {
     return (
-      <div className="flex w-full justify-end bubble-enter">
+      <div
+        className="flex w-full justify-end bubble-enter"
+        data-testid="message-bubble"
+        data-message-role="user"
+        data-message-type={message.type}
+      >
         {message.type === "image" && message.imagePreview ? (
           <img
             src={message.imagePreview}
@@ -51,7 +56,12 @@ export default function MessageBubble({
 
   // AI messages
   return (
-    <div className="flex w-full justify-start bubble-enter">
+    <div
+      className="flex w-full justify-start bubble-enter"
+      data-testid="message-bubble"
+      data-message-role="ai"
+      data-message-type={message.type}
+    >
       <div
         className="rounded-[20px] px-4 py-3 max-w-[85%]"
         style={{

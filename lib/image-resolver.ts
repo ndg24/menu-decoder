@@ -1,4 +1,4 @@
-import { r2, R2_BUCKET, R2_PUBLIC_URL, objectExists } from './r2';
+import { getR2, getR2Bucket, getR2PublicUrl, objectExists } from './r2';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 
 function normalizeKey(dishName: string): string {
@@ -10,7 +10,7 @@ export async function resolveFoodImage(dishName: string): Promise<string> {
 
   // 1. Check R2 cache
   if (await objectExists(key)) {
-    return `${R2_PUBLIC_URL}/${key}`;
+    return `${getR2PublicUrl()}/${key}`;
   }
 
   // 2. Try Google Custom Search
@@ -29,13 +29,13 @@ export async function resolveFoodImage(dishName: string): Promise<string> {
           if (imgRes.ok) {
             const buffer = await imgRes.arrayBuffer();
             const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
-            await r2.send(new PutObjectCommand({
-              Bucket: R2_BUCKET,
+            await getR2().send(new PutObjectCommand({
+              Bucket: getR2Bucket(),
               Key: key,
               Body: Buffer.from(buffer),
               ContentType: contentType,
             }));
-            return `${R2_PUBLIC_URL}/${key}`;
+            return `${getR2PublicUrl()}/${key}`;
           }
         } catch {
           return imageUrl;

@@ -83,6 +83,7 @@ export default function InputBar({
           className="w-9 h-9 flex items-center justify-center rounded-full flex-shrink-0 active:opacity-60 disabled:opacity-40 transition-opacity"
           style={{ backgroundColor: "var(--bg-secondary)" }}
           aria-label="Attach photo"
+          data-testid="input-bar-camera-button"
         >
           <CameraIcon />
         </button>
@@ -95,6 +96,7 @@ export default function InputBar({
           capture="environment"
           className="hidden"
           onChange={handleFileChange}
+          data-testid="input-bar-file-input"
         />
 
         {/* Mic button */}
@@ -108,6 +110,7 @@ export default function InputBar({
               animation: isListening ? "mic-pulse 1.2s infinite" : undefined,
             }}
             aria-label={isListening ? "Stop listening" : "Ask by voice"}
+            data-testid="input-bar-mic-button"
           >
             <MicIcon active={isListening} />
           </button>
@@ -126,6 +129,7 @@ export default function InputBar({
             onKeyDown={handleKeyDown}
             disabled={disabled}
             placeholder={isListening ? "Listening…" : "Ask about a dish or ingredient…"}
+            data-testid="input-bar-textarea"
             className="w-full resize-none rounded-[20px] px-4 py-2 outline-none disabled:opacity-50"
             style={{
               backgroundColor: "var(--bg-primary)",
@@ -153,6 +157,7 @@ export default function InputBar({
           className="w-9 h-9 flex items-center justify-center rounded-full flex-shrink-0 active:opacity-70 disabled:opacity-40 transition-opacity"
           style={{ backgroundColor: "var(--bubble-user)" }}
           aria-label="Send"
+          data-testid="input-bar-send-button"
         >
           <ArrowUpIcon />
         </button>

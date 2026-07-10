@@ -29,11 +29,12 @@ export default function DetailSheet({ dish, onClose }: DetailSheetProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50">
+    <div className="fixed inset-0 z-50" data-testid="detail-sheet">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/40"
         onClick={onClose}
+        data-testid="detail-sheet-backdrop"
       />
 
       {/* Sheet */}
@@ -57,6 +58,7 @@ export default function DetailSheet({ dish, onClose }: DetailSheetProps) {
           className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full active:opacity-60"
           style={{ backgroundColor: "var(--tag-bg)" }}
           aria-label="Close"
+          data-testid="detail-sheet-close"
         >
           <svg
             width="14"

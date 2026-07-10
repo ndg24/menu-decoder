@@ -235,11 +235,12 @@ export default function ChatScreen({ user }: ChatScreenProps) {
           <div
             className="flex items-center justify-center h-full px-10 text-center"
             style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.5 }}
+            data-testid="chat-empty-state"
           >
             📷 Take a photo of a menu or ask about a dish to get started
           </div>
         ) : (
-          <div className="flex flex-col gap-3 px-4 py-5">
+          <div className="flex flex-col gap-3 px-4 py-5" data-testid="chat-messages">
             {messages.map((msg) => (
               <MessageBubble
                 key={msg.id}
